@@ -1,0 +1,61 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse Server Configuration (config.d/custom.xml)
+  This file is MERGED with the default config.xml.
+
+  IMPORTANT: Only SERVER-LEVEL settings belong here.
+  User-level settings (max_memory_usage, max_execution_time, etc.)
+  must be in users.xml inside <profiles> sections.
+
+  Settings included:
+  - Named collections: S3 credentials for MinIO
+  - Logging configuration
+  - Merge tree tuning
+  - Timezone
+-->
+<clickhouse>
+
+    <!-- ====================================================
+         NAMED COLLECTIONS
+         Pre-configured S3 credential sets for MinIO.
+         Lets us write:
+           SELECT * FROM s3(minio_nyc_taxi, 'path/file.parquet')
+         instead of embedding credentials inline.
+         ==================================================== -->
+    <named_collections>
+        <minio_nyc_taxi>
+            <url>http://minio:9000/raw-zone/</url>
+            <access_key_id>minioadmin</access_key_id>
+            <secret_access_key>minioadmin123</secret_access_key>
+            <use_environment_credentials>false</use_environment_credentials>
+        </minio_nyc_taxi>
+    </named_collections>
+
+    <!-- ====================================================
+         LOGGING
+         ==================================================== -->
+    <logger>
+        <level>information</level>
+        <log>/var/log/clickhouse-server/clickhouse-server.log</log>
+        <errorlog>/var/log/clickhouse-server/clickhouse-server.err.log</errorlog>
+        <size>500M</size>
+        <count>3</count>
+    </logger>
+
+    <!-- ====================================================
+         MERGE TREE SERVER-LEVEL SETTINGS
+         These are server-level settings (not user-level).
+         They control background merge behavior globally.
+         ==================================================== -->
+    <merge_tree>
+        <!-- Slow down inserts when there are too many parts -->
+        <parts_to_delay_insert>300</parts_to_delay_insert>
+        <parts_to_throw_insert>600</parts_to_throw_insert>
+    </merge_tree>
+
+    <!-- ====================================================
+         TIMEZONE
+         ==================================================== -->
+    <timezone>UTC</timezone>
+
+</clickhouse>

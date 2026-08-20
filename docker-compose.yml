@@ -1,0 +1,160 @@
+# ============================================================
+#  docker-compose.yml — MinIO + ClickHouse Stack
+#
+#  Services:
+#    minio      — S3-compatible object store (raw data lake)
+#    clickhouse — Columnar OLAP database (warehouse)
+#    mc         — MinIO Client (one-shot bucket + policy setup)
+#
+#  Ports:
+#    9000  → MinIO S3 API  (used by clickhouse s3() function + boto3)
+#    9001  → MinIO Console Web UI
+#    8123  → ClickHouse HTTP API (clickhouse-connect, curl)
+#    19000 → ClickHouse Native TCP (clickhouse-client)
+#             NOTE: mapped to 19000 externally because 9000 is taken by MinIO
+#
+#  Usage:
+#    docker compose up -d        # Start all services
+#    docker compose down -v      # Stop and remove volumes
+#    docker compose logs -f ch   # Stream ClickHouse logs
+# ============================================================
+
+services:
+
+  # ============================================================
+  #  MinIO — S3-Compatible Object Store
+  #  Acts as the "raw zone" data lake storing Parquet files.
+  #
+  #  Learning note: MinIO is API-compatible with AWS S3.
+  #  ClickHouse's s3() table function works identically
+  #  whether pointing at real S3 or MinIO.
+  # ============================================================
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    restart: unless-stopped
+    ports:
+      - "9000:9000"   # S3 API endpoint
+      - "9001:9001"   # Web Console UI
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+      # Enable versioning support
+      MINIO_VERSIONING_ENABLED: "on"
+    volumes:
+      - minio_data:/data
+    command: server /data --console-address ":9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - warehouse_net
+
+  # ============================================================
+  #  MinIO Setup — One-shot bucket and policy initializer
+  #  Runs once after MinIO is healthy, then exits.
+  #
+  #  Creates:
+  #    - raw-zone bucket
+  #    - Sets anonymous read policy (for ClickHouse to access without creds)
+  # ============================================================
+  mc:
+    image: minio/mc:latest
+    container_name: mc_setup
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin123}
+    entrypoint: >
+      /bin/sh -c "
+      echo '==> Configuring MinIO alias...' &&
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD} &&
+      echo '==> Creating raw-zone bucket...' &&
+      mc mb --ignore-existing local/raw-zone &&
+      echo '==> Setting versioning on raw-zone...' &&
+      mc version enable local/raw-zone &&
+      echo '==> MinIO setup complete.' &&
+      mc ls local/raw-zone
+      "
+    networks:
+      - warehouse_net
+
+  # ============================================================
+  #  ClickHouse — Columnar OLAP Database (The Warehouse)
+  #
+  #  Version: 24-alpine (stable LTS, lightweight)
+  #
+  #  Port mapping note:
+  #    The container's native TCP port 9000 is mapped to HOST port 19000
+  #    because MinIO already occupies host port 9000.
+  #    Internal Docker network still uses 9000 (no conflict inside containers).
+  #
+  #  Learning note: ClickHouse stores data in /var/lib/clickhouse
+  #  Each MergeTree table gets its own directory there.
+  #  You can inspect it with: docker exec -it clickhouse ls /var/lib/clickhouse/data/nyc_taxi/
+  # ============================================================
+  clickhouse:
+    image: clickhouse/clickhouse-server:24-alpine
+    container_name: clickhouse
+    restart: unless-stopped
+    depends_on:
+      minio:
+        condition: service_healthy
+    ports:
+      - "8123:8123"     # HTTP interface (clickhouse-connect, REST)
+      - "19000:9000"    # Native TCP (clickhouse-client) — remapped!
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-nyc_taxi}
+      CLICKHOUSE_DEFAULT_USER: ${CLICKHOUSE_DEFAULT_USER:-default}
+      CLICKHOUSE_DEFAULT_PASSWORD: ${CLICKHOUSE_DEFAULT_PASSWORD:-ch_admin_2025}
+      # Enable access management via SQL (CREATE USER, GRANT, etc.)
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      # Persistent data storage — survives container restarts
+      - clickhouse_data:/var/lib/clickhouse
+      # Persistent logs
+      - clickhouse_logs:/var/log/clickhouse-server
+      # Mount our custom config files (override defaults)
+      - ./config/clickhouse/config.xml:/etc/clickhouse-server/config.d/custom.xml:ro
+      - ./config/clickhouse/users.xml:/etc/clickhouse-server/users.d/custom_users.xml:ro
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    # Increase shared memory for large sorts and aggregations
+    shm_size: "2gb"
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    networks:
+      - warehouse_net
+
+# ============================================================
+#  VOLUMES — Named Docker volumes for data persistence
+#  These survive `docker compose down` but NOT `docker compose down -v`
+# ============================================================
+volumes:
+  minio_data:
+    driver: local
+  clickhouse_data:
+    driver: local
+  clickhouse_logs:
+    driver: local
+
+# ============================================================
+#  NETWORKS — Isolated bridge network
+#  All services can reach each other by container name:
+#    minio → http://minio:9000
+#    clickhouse → http://clickhouse:8123
+# ============================================================
+networks:
+  warehouse_net:
+    driver: bridge

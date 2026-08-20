@@ -1,0 +1,94 @@
+# ============================================================
+#  .gitignore — MinIO + ClickHouse NYC Taxi Project
+# ============================================================
+
+# ── Secrets & credentials ─────────────────────────────────
+# NEVER commit .env — it contains MinIO + ClickHouse passwords
+.env
+
+# ── Python virtual environment ────────────────────────────
+# The venv lives in .minioandclickhouse/ (WSL venv name)
+.minioandclickhouse/
+# Standard venv names (in case someone uses a different one)
+.venv/
+venv/
+env/
+ENV/
+
+# ── Python bytecode & cache ───────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+.Python
+
+# ── Python packaging ──────────────────────────────────────
+*.egg
+*.egg-info/
+dist/
+build/
+wheels/
+.eggs/
+pip-wheel-metadata/
+MANIFEST
+
+# ── Downloaded Parquet data ───────────────────────────────
+# Raw data files are large (~70-600 MB each) — re-download via pipeline
+data/downloads/*.parquet
+data/downloads/*.parquet.tmp
+data/raw/
+
+# ── Pipeline run logs ─────────────────────────────────────
+# Runtime logs are machine-generated, not part of source
+logs/*.jsonl
+logs/*.log
+# Keep the directory itself tracked
+!logs/.gitkeep
+
+# ── IDE & editor files ────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# ── Jupyter notebooks (if any exploration work) ───────────
+.ipynb_checkpoints/
+*.ipynb
+
+# ── OS-generated files ────────────────────────────────────
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Desktop.ini
+
+# ── Docker volumes (never committed — Docker manages these)
+# These appear if someone runs docker-compose with local bind mounts
+clickhouse-data/
+minio-data/
+
+# ── Test & coverage reports ───────────────────────────────
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.tox/
+nosetests.xml
+coverage.xml
+*.cover
+
+# ── MyPy / type checker ───────────────────────────────────
+.mypy_cache/
+.dmypy.json
+dmypy.json
+
+# ── Benchmark output ──────────────────────────────────────
+# Codec benchmark results (re-run with 03_codec_comparison.py)
+benchmark_results/
+*.benchmark.json

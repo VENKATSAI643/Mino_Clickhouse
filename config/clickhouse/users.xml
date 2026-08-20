@@ -1,0 +1,68 @@
+<?xml version="1.0"?>
+<!--
+  ClickHouse Users Configuration (users.d/custom_users.xml)
+  
+  This file defines ONLY profiles and quotas.
+  The `analyst`, `ingestor`, and `pipeline_user` accounts are created
+  via SQL in sql/08_users_and_roles.sql — NOT here — because the XML
+  storage is read-only for SQL-based CREATE USER commands.
+
+  The default user is managed by Docker's auto-generated default-user.xml.
+-->
+<clickhouse>
+
+    <!-- ====================================================
+         PROFILES — Define resource limits per role
+         (User-level settings MUST be in profiles here, not in config.xml)
+         ==================================================== -->
+    <profiles>
+
+        <!-- Admin profile: generous limits for the default admin user -->
+        <default>
+            <max_memory_usage>10000000000</max_memory_usage>
+            <!-- Spill GROUP BY to disk at 4 GB (prevents OOM on large aggregations) -->
+            <max_bytes_before_external_group_by>4294967296</max_bytes_before_external_group_by>
+            <!-- Spill ORDER BY to disk at 4 GB -->
+            <max_bytes_before_external_sort>4294967296</max_bytes_before_external_sort>
+            <use_uncompressed_cache>0</use_uncompressed_cache>
+            <load_balancing>random</load_balancing>
+            <max_execution_time>300</max_execution_time>
+            <!-- Enable query profiling for EXPLAIN PIPELINE output -->
+            <query_profiler_real_time_period_ns>100000000</query_profiler_real_time_period_ns>
+        </default>
+
+        <!-- Analyst profile: read-only, resource-limited -->
+        <readonly>
+            <readonly>1</readonly>
+            <max_memory_usage>5000000000</max_memory_usage>
+            <max_execution_time>120</max_execution_time>
+            <max_rows_to_read>1000000000</max_rows_to_read>
+            <max_result_rows>100000</max_result_rows>
+        </readonly>
+
+        <!-- Ingestor profile: write-optimized -->
+        <ingestor_profile>
+            <readonly>0</readonly>
+            <max_memory_usage>8000000000</max_memory_usage>
+            <max_execution_time>600</max_execution_time>
+        </ingestor_profile>
+
+    </profiles>
+
+    <!-- ====================================================
+         QUOTAS — Rate limiting
+         ==================================================== -->
+    <quotas>
+        <default>
+            <interval>
+                <duration>3600</duration>
+                <queries>0</queries>
+                <errors>0</errors>
+                <result_rows>0</result_rows>
+                <read_rows>0</read_rows>
+                <execution_time>0</execution_time>
+            </interval>
+        </default>
+    </quotas>
+
+</clickhouse>
